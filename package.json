@@ -5,6 +5,8 @@
     "bundle": "projen bundle",
     "bundle:fetcher/fetcher.lambda": "projen bundle:fetcher/fetcher.lambda",
     "bundle:fetcher/fetcher.lambda:watch": "projen bundle:fetcher/fetcher.lambda:watch",
+    "bundle:renderer/renderer.lambda": "projen bundle:renderer/renderer.lambda",
+    "bundle:renderer/renderer.lambda:watch": "projen bundle:renderer/renderer.lambda:watch",
     "clobber": "projen clobber",
     "compile": "projen compile",
     "default": "projen default",

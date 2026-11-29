@@ -50,6 +50,7 @@ junit.xml
 .cdk.staging/
 .parcel-cache/
 !/src/fetcher/fetcher-function.ts
+!/src/renderer/renderer-function.ts
 /tmp/
 !/.github/workflows/deploy.yml
 CLAUDE.md

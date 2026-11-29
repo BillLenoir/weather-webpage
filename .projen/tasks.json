@@ -34,6 +34,9 @@
       "steps": [
         {
           "spawn": "bundle:fetcher/fetcher.lambda"
+        },
+        {
+          "spawn": "bundle:renderer/renderer.lambda"
         }
       ]
     },
@@ -67,6 +70,43 @@
             "--target=node22",
             "--platform=node",
             "--outfile=assets/fetcher/fetcher.lambda/index.js",
+            "--tsconfig=test/tsconfig.json",
+            "--external:@aws-sdk/*",
+            "--watch"
+          ]
+        }
+      ]
+    },
+    "bundle:renderer/renderer.lambda": {
+      "name": "bundle:renderer/renderer.lambda",
+      "description": "Create a JavaScript bundle from src/renderer/renderer.lambda.ts",
+      "steps": [
+        {
+          "execArgs": [
+            "esbuild",
+            "--bundle",
+            "src/renderer/renderer.lambda.ts",
+            "--target=node22",
+            "--platform=node",
+            "--outfile=assets/renderer/renderer.lambda/index.js",
+            "--tsconfig=test/tsconfig.json",
+            "--external:@aws-sdk/*"
+          ]
+        }
+      ]
+    },
+    "bundle:renderer/renderer.lambda:watch": {
+      "name": "bundle:renderer/renderer.lambda:watch",
+      "description": "Continuously update the JavaScript bundle from src/renderer/renderer.lambda.ts",
+      "steps": [
+        {
+          "execArgs": [
+            "esbuild",
+            "--bundle",
+            "src/renderer/renderer.lambda.ts",
+            "--target=node22",
+            "--platform=node",
+            "--outfile=assets/renderer/renderer.lambda/index.js",
             "--tsconfig=test/tsconfig.json",
             "--external:@aws-sdk/*",
             "--watch"
