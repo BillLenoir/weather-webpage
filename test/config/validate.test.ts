@@ -80,6 +80,16 @@ describe('validateAndResolve', () => {
   it.each<[string, WeatherConfig, RegExp]>([
     ['no pages', makeConfig({ pages: [] }), /at least one page required/],
     [
+      'a fractional intervalMinutes',
+      makeConfig({ schedule: { intervalMinutes: 1.5 } }),
+      /schedule\.intervalMinutes 1\.5 must be a whole number of at least 1/,
+    ],
+    [
+      'an intervalMinutes below the floor',
+      makeConfig({ schedule: { intervalMinutes: 0 } }),
+      /schedule\.intervalMinutes 0 must be a whole number of at least 1/,
+    ],
+    [
       'a page with no locations',
       makeConfig({ pages: [makePage({ locations: [] })] }),
       /at least one location required/,
@@ -183,10 +193,12 @@ describe('validateAndResolve', () => {
   });
 
   it('reports every problem in one throw, prefixed by location', () => {
-    // One page-level and two location-level problems, so both prefix shapes
-    // appear. The config-level shape can't join them: it only fires when there
-    // are no pages, and then no page or location rule can run.
+    // One problem at each level, plus a second location-level one, so all
+    // three prefix shapes appear. The interval is the config-level problem
+    // that can coexist with pages; "no pages" can't, since then no page or
+    // location rule runs.
     const config = makeConfig({
+      schedule: { intervalMinutes: 0 },
       pages: [
         makePage({
           slug: 'Bad Slug',
@@ -199,6 +211,7 @@ describe('validateAndResolve', () => {
     });
 
     expect(messagesFrom(config)).toEqual([
+      'config: schedule.intervalMinutes 0 must be a whole number of at least 1',
       'page[0] "Bad Slug": slug must be lowercase kebab-case',
       'page[0] "Bad Slug" location[0] "alpha": label must not be empty',
       'page[0] "Bad Slug" location[1] "beta": latitude 200 must be between -90 and 90',

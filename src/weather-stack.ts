@@ -10,9 +10,11 @@ export class WeatherWebpageStack extends Stack {
     // The build-time guard. Nothing in WeatherConfig arrives at runtime, so
     // this is what makes a bad config fail `npx projen build`, CI and
     // `cdk deploy` instead of becoming a Lambda init error after a deploy that
-    // reported success. The result is discarded only until there are resources
-    // to consume it — the handlers call this again at startup as a backstop.
-    // Removing this as redundant removes the only check that runs before deploy.
+    // reported success. The result is discarded on purpose: the resolved
+    // locations and forecast depth are handler concerns, and the stack needs
+    // only the schedule interval. The handlers call this again at startup as a
+    // backstop. Removing this as redundant removes the only check that runs
+    // before deploy.
     validateAndResolve(config);
 
     // resources go here
