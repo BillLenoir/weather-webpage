@@ -1,5 +1,5 @@
 import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { Match, Template } from 'aws-cdk-lib/assertions';
 import {
   config as projectConfig,
   WeatherConfig,
@@ -29,6 +29,58 @@ describe('WeatherWebpageStack', () => {
 
   it('synthesizes from a valid fixture config', () => {
     expect(() => synth(makeConfig())).not.toThrow();
+  });
+});
+
+describe('buckets', () => {
+  // Written over every bucket, not one by logical ID, so the data bucket is
+  // held to the same rules when it lands. The RETAIN switch before go-live is
+  // meant to break the deletion test for the data bucket.
+  const template = synth(makeConfig());
+  const bucketIds = Object.keys(template.findResources('AWS::S3::Bucket'));
+
+  // A logical ID is derived from the construct path, so this fails if
+  // SiteDelivery or its Bucket is renamed or re-parented — the change that
+  // would replace the bucket on the next deploy.
+  it('keeps the site bucket at its permanent construct path', () => {
+    expect(bucketIds).toContainEqual(
+      expect.stringMatching(/^SiteDeliveryBucket[0-9A-F]{8}$/),
+    );
+  });
+
+  it.each(bucketIds)('%s blocks all public access', (id) => {
+    expect(template.toJSON().Resources[id].Properties).toMatchObject({
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    });
+  });
+
+  it.each(bucketIds)('%s denies requests without TLS', (id) => {
+    template.hasResourceProperties('AWS::S3::BucketPolicy', {
+      Bucket: { Ref: id },
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: 'Deny',
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+          }),
+        ]),
+      },
+    });
+  });
+
+  it.each(bucketIds)('%s is deleted, with its objects, on destroy', (id) => {
+    expect(template.toJSON().Resources[id]).toMatchObject({
+      DeletionPolicy: 'Delete',
+      UpdateReplacePolicy: 'Delete',
+    });
+    template.hasResourceProperties('Custom::S3AutoDeleteObjects', {
+      BucketName: { Ref: id },
+    });
   });
 });
 
