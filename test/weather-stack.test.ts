@@ -4,6 +4,7 @@ import {
   config as projectConfig,
   WeatherConfig,
 } from '../src/config/weather.config';
+import { ENV } from '../src/shared/env';
 import { WeatherWebpageStack } from '../src/weather-stack';
 import { makeConfig } from './fixtures/weather-config';
 
@@ -39,14 +40,17 @@ describe('buckets', () => {
   const template = synth(makeConfig());
   const bucketIds = Object.keys(template.findResources('AWS::S3::Bucket'));
 
-  // A logical ID is derived from the construct path, so this fails if
-  // SiteDelivery or its Bucket is renamed or re-parented — the change that
-  // would replace the bucket on the next deploy.
-  it('keeps the site bucket at its permanent construct path', () => {
-    expect(bucketIds).toContainEqual(
-      expect.stringMatching(/^SiteDeliveryBucket[0-9A-F]{8}$/),
-    );
-  });
+  // A logical ID is derived from the construct path, so this fails if a
+  // construct or its Bucket is renamed or re-parented — the change that would
+  // replace the bucket on the next deploy.
+  it.each(['SiteDeliveryBucket', 'DataPipelineBucket'])(
+    'keeps %s at its permanent construct path',
+    (path) => {
+      expect(bucketIds).toContainEqual(
+        expect.stringMatching(new RegExp(`^${path}[0-9A-F]{8}$`)),
+      );
+    },
+  );
 
   it.each(bucketIds)('%s blocks all public access', (id) => {
     expect(template.toJSON().Resources[id].Properties).toMatchObject({
@@ -81,6 +85,151 @@ describe('buckets', () => {
     template.hasResourceProperties('Custom::S3AutoDeleteObjects', {
       BucketName: { Ref: id },
     });
+  });
+});
+
+describe('data pipeline', () => {
+  // Not the fixture's 60, so a schedule hard-coded to an hour can't pass.
+  const template = synth(makeConfig({ schedule: { intervalMinutes: 30 } }));
+  const resources = template.toJSON().Resources;
+
+  const onlyId = (type: string, props: object): string => {
+    const ids = Object.keys(
+      template.findResources(type, { Properties: props }),
+    );
+    expect(ids).toHaveLength(1);
+    return ids[0];
+  };
+
+  // The template also holds the auto-delete and bucket-notification helper
+  // Lambdas, so ours are found by the Description the generated constructs
+  // set, and the buckets by construct path.
+  const fetcherId = onlyId('AWS::Lambda::Function', {
+    Description: 'src/fetcher/fetcher.lambda.ts',
+  });
+  const rendererId = onlyId('AWS::Lambda::Function', {
+    Description: 'src/renderer/renderer.lambda.ts',
+  });
+  const bucketId = (path: string): string =>
+    Object.keys(resources).find((id) =>
+      new RegExp(`^${path}[0-9A-F]{8}$`).test(id),
+    )!;
+  const dataBucketId = bucketId('DataPipelineBucket');
+  const siteBucketId = bucketId('SiteDeliveryBucket');
+
+  const handlers = (): [string, string][] => [
+    ['fetcher', fetcherId],
+    ['renderer', rendererId],
+  ];
+
+  it.each(handlers())(
+    'runs the %s at 256 MB, 30 s, arm64, Node 22',
+    (_, id) => {
+      expect(resources[id].Properties).toMatchObject({
+        MemorySize: 256,
+        Timeout: 30,
+        Architectures: ['arm64'],
+        Runtime: 'nodejs22.x',
+      });
+    },
+  );
+
+  // Both are invoked asynchronously, where Lambda's default is two retries.
+  it.each(handlers())('never retries the %s', (_, id) => {
+    template.hasResourceProperties('AWS::Lambda::EventInvokeConfig', {
+      FunctionName: { Ref: id },
+      MaximumRetryAttempts: 0,
+    });
+  });
+
+  // Follows the function's own LoggingConfig, so this proves the function
+  // writes to the explicit group, not just that one exists.
+  it.each(handlers())(
+    'logs the %s to a group kept a month and deleted on destroy',
+    (_, id) => {
+      const logGroupId = resources[id].Properties.LoggingConfig.LogGroup.Ref;
+
+      expect(resources[logGroupId]).toMatchObject({
+        Type: 'AWS::Logs::LogGroup',
+        Properties: { RetentionInDays: 30 },
+        DeletionPolicy: 'Delete',
+      });
+    },
+  );
+
+  // Bucket refs, not just names, so a function pointed at the wrong bucket
+  // fails. Key values are literals: they're what the S3 event and the
+  // handlers agree on.
+  it('points the fetcher at the data bucket and its keys', () => {
+    expect(resources[fetcherId].Properties.Environment.Variables).toMatchObject(
+      {
+        [ENV.dataBucket]: { Ref: dataBucketId },
+        [ENV.latestKey]: 'latest.json',
+        [ENV.historyPrefix]: 'history',
+      },
+    );
+  });
+
+  it('points the renderer at the data bucket, its latest key and the site bucket', () => {
+    expect(
+      resources[rendererId].Properties.Environment.Variables,
+    ).toMatchObject({
+      [ENV.dataBucket]: { Ref: dataBucketId },
+      [ENV.latestKey]: 'latest.json',
+      [ENV.siteBucket]: { Ref: siteBucketId },
+    });
+  });
+
+  it('runs the fetcher on the config interval, without retries', () => {
+    template.hasResourceProperties('AWS::Scheduler::Schedule', {
+      ScheduleExpression: 'rate(30 minutes)',
+      Target: {
+        Arn: { 'Fn::GetAtt': [fetcherId, 'Arn'] },
+        RetryPolicy: { MaximumRetryAttempts: 0 },
+      },
+    });
+  });
+
+  // The array is matched whole, so a second notification on the bucket fails.
+  it('renders on any object created under the latest key', () => {
+    template.hasResourceProperties('Custom::S3BucketNotifications', {
+      BucketName: { Ref: dataBucketId },
+      NotificationConfiguration: {
+        LambdaFunctionConfigurations: [
+          {
+            Events: ['s3:ObjectCreated:*'],
+            Filter: {
+              Key: {
+                FilterRules: [{ Name: 'prefix', Value: 'latest.json' }],
+              },
+            },
+            LambdaFunctionArn: { 'Fn::GetAtt': [rendererId, 'Arn'] },
+          },
+        ],
+      },
+    });
+  });
+
+  // The render-loop guard. The S3 event fires on the data bucket, so a
+  // renderer that could write there could trigger itself.
+  it('gives the renderer no write access to the data bucket', () => {
+    const roleId = resources[rendererId].Properties.Role['Fn::GetAtt'][0];
+    const statements = Object.values(
+      template.findResources('AWS::IAM::Policy', {
+        Properties: { Roles: Match.arrayWith([{ Ref: roleId }]) },
+      }),
+    ).flatMap((policy) => policy.Properties.PolicyDocument.Statement);
+    const writes = statements.filter((statement) =>
+      [statement.Action]
+        .flat()
+        .some((action: string) => /^s3:(Put|Delete|Abort)/.test(action)),
+    );
+
+    // Non-vacuous: the renderer does write, to the site bucket.
+    expect(writes.length).toBeGreaterThan(0);
+    for (const statement of writes) {
+      expect(JSON.stringify(statement.Resource)).not.toContain(dataBucketId);
+    }
   });
 });
 

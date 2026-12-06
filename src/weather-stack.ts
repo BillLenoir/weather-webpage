@@ -2,6 +2,7 @@ import { Stack, StackProps } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import { validateAndResolve } from './config/validate';
 import { WeatherConfig } from './config/weather.config';
+import { DataPipeline } from './constructs/data-pipeline';
 import { SiteDelivery } from './constructs/site-delivery';
 
 export interface WeatherWebpageStackProps extends StackProps {
@@ -31,7 +32,12 @@ export class WeatherWebpageStack extends Stack {
     // before deploy.
     validateAndResolve(props.config);
 
-    // First, because the pipeline will take its bucket as a prop.
-    new SiteDelivery(this, 'SiteDelivery');
+    // First, because the pipeline takes its bucket as a prop.
+    const delivery = new SiteDelivery(this, 'SiteDelivery');
+
+    new DataPipeline(this, 'DataPipeline', {
+      intervalMinutes: props.config.schedule.intervalMinutes,
+      siteBucket: delivery.bucket,
+    });
   }
 }
