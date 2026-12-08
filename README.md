@@ -45,7 +45,7 @@ Weather data comes from [Open-Meteo](https://open-meteo.com/), which doesn't nee
 
 The region is fixed to `us-east-1`; see [Region](#region).
 
-Your config is checked when the project builds, not when it deploys: `npx projen build` fails if a slug is malformed or duplicated, if two pages give one location id different coordinates, if `forecastDays` is outside the 1–7 range, or if a title or label is empty. Every problem is reported at once, so one build tells you everything to fix.
+Your config is checked when the project builds, not when it deploys: `npx projen build` fails if a slug is malformed or duplicated, if two pages give one location id different coordinates, if `forecastDays` is outside the 1–7 range, if the fetch interval isn't a whole number of minutes, or if a title or label is empty. Every problem is reported at once, so one build tells you everything to fix.
 
 ## Deploy
 
@@ -82,7 +82,9 @@ Every taggable resource in the stack is tagged `project=<projectName>`, using th
 ```sh
 npx projen build          # compile, test, synth
 npx projen test           # tests only
+npx projen diff           # what a deploy would change; check for replacements
 npx projen deploy         # deploy with your current AWS credentials
+npx projen destroy        # tear the stack down
 npx projen fetch:once     # fetch live weather and print the Snapshot
 npx projen fetch:fixture  # the same, saved to tmp/snapshot.json
 npx projen render:once    # render tmp/snapshot.json into tmp/site
@@ -93,11 +95,13 @@ npx projen run:local      # serve tmp/site at http://localhost:3000
 
 `run:local` then serves that directory over HTTP, which is how to view it: a directory request resolves to its `index.html` the way it will in production, so the root index's absolute `/<slug>/` links work. Opening a page file directly over `file://` renders the page fine but leaves those links broken.
 
+`diff` is the plan step: run it before a deploy and look for any resource marked for replacement, which for a bucket means a new, empty one. `destroy` deletes everything in the stack, including the data bucket's history for now; see [What a teardown deletes](docs/ARCHITECTURE.md#infrastructure). The hosted zone and the CDK bootstrap are outside the stack and stay.
+
 `npx projen build` type-checks `src` with `tsc --noEmit` before the tests run. Projen leaves the `compile` task empty for a CDK app, since nothing needs transpiling ahead of time, but that also means nothing type-checks the sources — so the task is given that one step on purpose. Don't remove it as redundant.
 
 This is a [projen](https://projen.io/) project. Don't hand-edit a generated file: `.gitattributes` lists them all, each marked `linguist-generated` — among them `package.json`, `tsconfig*.json`, the eslint config, `.github/workflows/*`, the pull request template, `.gitignore` and `LICENSE`, plus the generated `*-function.ts` files. Change `.projenrc.ts` instead and run `npx projen`, then `npx projen build`, and commit everything both commands change; CI fails the build if it produces uncommitted changes.
 
-Tests use Jest and cover the pure functions: provider adapters against recorded responses in `test/fixtures`, and rendering against Snapshot fixtures derived from those recordings. The Lambda handlers are kept thin and aren't tested. See [Testing](docs/ARCHITECTURE.md#testing) for what the renderer tests assert and why.
+Tests use Jest and cover the pure functions: provider adapters against recorded responses in `test/fixtures`, and rendering against Snapshot fixtures derived from those recordings. The Lambda handlers are kept thin and aren't tested. Stack tests assert on the synthesized CloudFormation template, built from fixture config rather than yours. See [Testing](docs/ARCHITECTURE.md#testing) for what the renderer tests assert and why.
 
 ### Branches
 

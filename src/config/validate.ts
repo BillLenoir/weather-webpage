@@ -86,6 +86,17 @@ export const validateAndResolve = (config: WeatherConfig): ResolvedConfig => {
     fail({ prefix: 'config', message: 'at least one page required' });
   }
 
+  // Consumed twice: as the schedule's rate(), which takes whole minutes and at
+  // least one, and as the pages' meta refresh. CDK would reject a bad value at
+  // synth anyway, but as a Duration error that doesn't say which field.
+  const interval = config.schedule.intervalMinutes;
+  if (!Number.isInteger(interval) || interval < 1) {
+    fail({
+      prefix: 'config',
+      message: `schedule.intervalMinutes ${interval} must be a whole number of at least 1`,
+    });
+  }
+
   // Cross-page accumulators. The per-page equivalents live inside the loop:
   // repeating an id across pages is the point of dedupe, repeating one within a
   // page is a copy-paste error.

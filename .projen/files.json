@@ -15,6 +15,8 @@
     "cdk.json",
     "LICENSE",
     "projenrc/tsconfig.json",
+    "src/fetcher/fetcher-function.ts",
+    "src/renderer/renderer-function.ts",
     "test/tsconfig.json",
     "tsconfig.json"
   ],

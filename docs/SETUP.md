@@ -215,11 +215,9 @@ AWS_PROFILE=<profile> npx projen deploy
 
 The first deploy takes several minutes, most of it waiting for the ACM
 certificate to validate through DNS and for CloudFront to create the
-distribution. When it finishes, your pages appear at
-`https://<subdomain>.<domain>/<slug>/` once the first scheduled fetch has run,
-which is within one fetch interval (hourly by default). Until then the site
-returns 403, because nothing has been written to the bucket yet. That's
-expected.
+distribution. The schedule runs the fetcher as soon as it's created, so your
+pages are at `https://<subdomain>.<domain>/<slug>/` within a minute of the
+deploy finishing.
 
 If the deploy fails, CloudFormation rolls back. Check the stack's **Events** tab
 in the CloudFormation console for the first failed resource.
