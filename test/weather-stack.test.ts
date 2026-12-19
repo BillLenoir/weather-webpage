@@ -231,6 +231,55 @@ describe('data pipeline', () => {
       expect(JSON.stringify(statement.Resource)).not.toContain(dataBucketId);
     }
   });
+
+  describe('deploy fetch', () => {
+    // The fetcher's only version: the one the trigger tracks. A renderer
+    // change replacing it can't be shown here (the bundles are fixed
+    // assets), so that's checked on a real deploy.
+    const versionId = onlyId('AWS::Lambda::Version', {
+      FunctionName: { Ref: fetcherId },
+    });
+    const triggerId = onlyId('Custom::Trigger', {});
+    const notificationsId = onlyId('Custom::S3BucketNotifications', {
+      BucketName: { Ref: dataBucketId },
+    });
+
+    // Invoking the version, not the function, is what makes the trigger
+    // re-run when the version is replaced.
+    it('invokes the current fetcher version, synchronously', () => {
+      expect(resources[triggerId].Properties).toMatchObject({
+        HandlerArn: { Ref: versionId },
+        InvocationType: 'RequestResponse',
+      });
+    });
+
+    // Otherwise the fetch could run before the renderer's new code is live,
+    // or, on a first deploy, before the notification that renders it exists.
+    // A renderer-only change has to change the fetcher itself, or Lambda
+    // refuses to publish the new version and the deploy fails. Matched by
+    // value, since the variable's name is the construct's business.
+    it("carries the renderer's code hash in the fetcher's configuration", () => {
+      const rendererKey = resources[rendererId].Properties.Code.S3Key;
+
+      expect(rendererKey).toMatch(/^[0-9a-f]{64}\.zip$/);
+      expect(
+        Object.values(resources[fetcherId].Properties.Environment.Variables),
+      ).toContain(rendererKey);
+    });
+
+    it('runs after the renderer and the bucket notification', () => {
+      expect(resources[triggerId].DependsOn).toEqual(
+        expect.arrayContaining([rendererId, notificationsId]),
+      );
+    });
+
+    it('deletes superseded fetcher versions', () => {
+      expect(resources[versionId]).toMatchObject({
+        DeletionPolicy: 'Delete',
+        UpdateReplacePolicy: 'Delete',
+      });
+    });
+  });
 });
 
 // Not a unit test of the stack but of the config this repo ships: the real

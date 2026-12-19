@@ -215,9 +215,10 @@ AWS_PROFILE=<profile> npx projen deploy
 
 The first deploy takes several minutes, most of it waiting for the ACM
 certificate to validate through DNS and for CloudFront to create the
-distribution. The schedule runs the fetcher as soon as it's created, so your
-pages are at `https://<subdomain>.<domain>/<slug>/` within a minute of the
-deploy finishing.
+distribution. The deploy runs the fetcher once before it finishes, so your
+pages are at `https://<subdomain>.<domain>/<slug>/` within seconds of it
+completing. If that fetch fails, the deploy fails and rolls back; the
+fetcher's error is in the stack's **Events** tab.
 
 If the deploy fails, CloudFormation rolls back. Check the stack's **Events** tab
 in the CloudFormation console for the first failed resource.
@@ -236,8 +237,9 @@ In the workflow run, check that:
 - **The deploy reports no changes, or only Lambda asset updates.** Your local
   deploy already created the stack, so CI should find nothing else to do. Lambda
   bundles can occasionally hash differently on another machine, so a function
-  update on its own is harmless. Any other resource change means CI is building
-  a different template from yours; usually an uncommitted file.
+  update on its own is harmless, as is the one fetch it triggers. Any other
+  resource change means CI is building a different template from yours;
+  usually an uncommitted file.
 
 From now on, every push to `main` deploys.
 
@@ -317,6 +319,21 @@ git pull
 git commit --allow-empty -m "Re-run CI"
 git push
 ```
+
+**The stack is stuck in `UPDATE_ROLLBACK_FAILED`.** A deploy that changes
+either Lambda runs one fetch, and if that fetch fails, CloudFormation rolls
+back and runs the previous fetcher once more. If the weather provider was down
+for both, the rollback fails too, and every deploy fails until the stack is
+recovered. Skip the deploy-time fetch, which has nothing to undo:
+
+```sh
+aws cloudformation continue-update-rollback --profile <profile> \
+  --stack-name WeatherWebpage \
+  --resources-to-skip DataPipelineDeployFetchD3BC6213
+```
+
+Wait for `UPDATE_ROLLBACK_COMPLETE`, then deploy again once the provider is
+back.
 
 **`npm ci` fails with a lockfile mismatch.** `package-lock.json` is out of date
 with `package.json`. Run `npm install` and commit the updated lockfile.
