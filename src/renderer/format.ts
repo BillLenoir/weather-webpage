@@ -4,10 +4,7 @@ type TemperatureUnits = DisplayConfig['units']['temperature'];
 type PrecipitationUnits = DisplayConfig['units']['precipitation'];
 type WindUnits = DisplayConfig['units']['wind'];
 
-const round = (value: number): number => {
-  const rounded = Math.round(value);
-  return Object.is(rounded, -0) ? 0 : rounded;
-};
+const round = (value: number): number => Math.round(value);
 
 const convertTemperature = ({
   celsius,

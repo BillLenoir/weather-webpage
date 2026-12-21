@@ -355,10 +355,7 @@ Clear and Mainly clear show 🌙 at night, and Partly cloudy shows ☁️. Rain 
 
 #### Emoji carry U+FE0F only where needed
 
-The variation selector goes only on glyphs that need it.
-
-- ☀️ ☁️ ⛈️ and several of the `U+1F3xx` symbols are text-presentation by default, while 🌙, ⛅ and ❓ are emoji by default and take no selector.
-- A test asserts each icon is exactly one glyph that renders in color, which is what catches a pasted pair.
+The variation selector goes only on glyphs that need it; `src/renderer/conditions.ts` says which. A test asserts each icon is exactly one glyph that renders in color, which is what catches a pasted pair.
 
 #### An unrecognized WMO code falls back
 
@@ -377,7 +374,6 @@ It is the one place in the renderer that doesn't fail loudly on unexpected input
 Never in a template: whole degrees, whole units of wind speed, one decimal for inches and whole millimetres.
 
 - Halves round toward positive infinity, which is plain `Math.round`, so `-2.5` becomes `-2`.
-- `-0` is normalized to `0`, since `Math.round` produces it for anything in `[-0.5, 0)` and it interpolates as `"-0"`.
 
 **Why plain `Math.round`:** weather sources don't agree on half-rounding, and a degree either way is noise.
 
@@ -438,7 +434,7 @@ Markup is built with a tagged template that escapes plain strings and passes `Sa
 
 - The cost is a few selectors the index never uses, which is less than two sheets maintained in parallel.
 - The CSS is written literally inside the template and never interpolated: the escaping helper is right for text and attribute values and wrong for style content, so an interpolated selector arrives with its quotes as entities and the rule is silently dead.
-- Nothing in the sheet has a value to substitute, which is why it's a constant — and why that constant carries an explicit `SafeHtml` annotation rather than an inferred type, since the inferred type is the unexported branded class and the declaration emitter has no name to write for it.
+- Nothing in the sheet has a value to substitute, which is why it's a constant. Its explicit `SafeHtml` annotation is required, not redundant; `styles.ts` says why.
 
 **Why:** a page is one object with one cache policy, and the index can't drift out of the palette.
 
@@ -469,8 +465,7 @@ Not the desktop. Six columns of current conditions have to fit in portrait.
 
 `src/renderer/favicon.ts` holds a small SVG inlined into the `<link rel="icon">` of both documents.
 
-- The whole SVG is percent-encoded in one call, which also leaves the HTML escaper nothing to do.
-- The `#` in each hex colour has to be encoded either way: a raw one makes the browser read the rest of the URI as a fragment, and the icon fails silently.
+- The whole SVG is percent-encoded in one call, which isn't optional; `favicon.ts` says why.
 
 **Why:** the same reason the stylesheet is inlined. The page stays one object, the stack has nothing extra to upload, and there is no second request that can 404.
 
