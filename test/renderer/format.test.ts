@@ -27,7 +27,7 @@ describe('formatTemperature', () => {
     expect(formatTemperature({ celsius: -2.5, units: 'C' })).toBe('-2°');
   });
 
-  it('normalizes a rounded negative zero', () => {
+  it('renders a rounded negative zero as 0', () => {
     expect(formatTemperature({ celsius: -0.1, units: 'C' })).toBe('0°');
   });
 
