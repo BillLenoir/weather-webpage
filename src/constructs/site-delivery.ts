@@ -1,17 +1,25 @@
 import { RemovalPolicy } from 'aws-cdk-lib';
+import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
-// Everything between the rendered pages and a reader: for now just the bucket
-// the renderer writes to. CloudFront, the certificate and the DNS record join
-// it on the delivery branch, which is why the bucket lives here rather than in
-// the pipeline that writes to it. The construct ID and `Bucket` are permanent:
-// renaming either replaces the bucket.
+export interface SiteDeliveryProps {
+  /** Name of the existing Route 53 hosted zone. */
+  readonly domainName: string;
+  readonly subdomain: string;
+}
+
+// Everything between the rendered pages and a reader: the bucket the renderer
+// writes to and the site's certificate, with CloudFront and the DNS records to
+// follow. That's why the bucket lives here rather than in the pipeline that
+// writes to it. The construct ID and `Bucket` are permanent: renaming either
+// replaces the bucket.
 export class SiteDelivery extends Construct {
   // An interface, so the pipeline depends only on what it grants against.
   public readonly bucket: s3.IBucket;
 
-  constructor(scope: Construct, id: string) {
+  constructor(scope: Construct, id: string, props: SiteDeliveryProps) {
     super(scope, id);
 
     this.bucket = new s3.Bucket(this, 'Bucket', {
@@ -25,6 +33,20 @@ export class SiteDelivery extends Construct {
       // a custom resource and a helper Lambda to the template.
       removalPolicy: RemovalPolicy.DESTROY,
       autoDeleteObjects: true,
+    });
+
+    const hostname = `${props.subdomain}.${props.domainName}`;
+
+    // Looked up, never created: the zone outlives this stack. The result is
+    // cached in cdk.context.json, which is committed because CI builds have no
+    // AWS credentials to look it up with.
+    const zone = route53.HostedZone.fromLookup(this, 'Zone', {
+      domainName: props.domainName,
+    });
+
+    new acm.Certificate(this, 'Certificate', {
+      domainName: hostname,
+      validation: acm.CertificateValidation.fromDns(zone),
     });
   }
 }

@@ -1,5 +1,6 @@
 import { Stack, StackProps } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
+import { SiteConfig } from './config/site.config';
 import { validateAndResolve } from './config/validate';
 import { WeatherConfig } from './config/weather.config';
 import { DataPipeline } from './constructs/data-pipeline';
@@ -16,6 +17,8 @@ export interface WeatherWebpageStackProps extends StackProps {
    * are the same module and can't diverge.
    */
   readonly config: WeatherConfig;
+  /** Where the site is served. A test seam, like `config`. */
+  readonly site: SiteConfig;
 }
 
 export class WeatherWebpageStack extends Stack {
@@ -33,7 +36,10 @@ export class WeatherWebpageStack extends Stack {
     validateAndResolve(props.config);
 
     // First, because the pipeline takes its bucket as a prop.
-    const delivery = new SiteDelivery(this, 'SiteDelivery');
+    const delivery = new SiteDelivery(this, 'SiteDelivery', {
+      domainName: props.site.domainName,
+      subdomain: props.site.subdomain,
+    });
 
     new DataPipeline(this, 'DataPipeline', {
       intervalMinutes: props.config.schedule.intervalMinutes,

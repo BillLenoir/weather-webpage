@@ -8,6 +8,7 @@ const app = new App();
 new WeatherWebpageStack(app, 'WeatherWebpage', {
   env: { account: site.account, region: site.region },
   config,
+  site,
 });
 
 Tags.of(app).add('project', site.projectName);
