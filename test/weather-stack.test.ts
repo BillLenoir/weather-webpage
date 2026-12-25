@@ -1,21 +1,32 @@
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
+import { site as projectSite, SiteConfig } from '../src/config/site.config';
 import {
   config as projectConfig,
   WeatherConfig,
 } from '../src/config/weather.config';
 import { ENV } from '../src/shared/env';
 import { WeatherWebpageStack } from '../src/weather-stack';
+import { makeSite } from './fixtures/site-config';
 import { makeConfig } from './fixtures/weather-config';
 
-// A dummy account, so nothing here depends on site.config.ts.
-const env = { account: '123456789012', region: 'us-east-1' };
+interface StackInput {
+  config?: WeatherConfig;
+  site?: SiteConfig;
+}
 
-const buildStack = (config: WeatherConfig): WeatherWebpageStack =>
-  new WeatherWebpageStack(new App(), 'Test', { env, config });
+const buildStack = ({
+  config = makeConfig(),
+  site = makeSite(),
+}: StackInput = {}): WeatherWebpageStack =>
+  new WeatherWebpageStack(new App(), 'Test', {
+    env: { account: site.account, region: site.region },
+    config,
+    site,
+  });
 
-const synth = (config: WeatherConfig): Template =>
-  Template.fromStack(buildStack(config));
+const synth = (input?: StackInput): Template =>
+  Template.fromStack(buildStack(input));
 
 describe('WeatherWebpageStack', () => {
   // Guards the synth-time call to validateAndResolve. The project config is
@@ -23,13 +34,13 @@ describe('WeatherWebpageStack', () => {
   // redundant, and a bad config would surface as a Lambda init error after a
   // green deploy instead.
   it('rejects an invalid config at synth', () => {
-    expect(() => buildStack(makeConfig({ pages: [] }))).toThrow(
+    expect(() => buildStack({ config: makeConfig({ pages: [] }) })).toThrow(
       /Invalid weather config/,
     );
   });
 
   it('synthesizes from a valid fixture config', () => {
-    expect(() => synth(makeConfig())).not.toThrow();
+    expect(() => synth()).not.toThrow();
   });
 });
 
@@ -37,7 +48,7 @@ describe('buckets', () => {
   // Written over every bucket, not one by logical ID, so the data bucket is
   // held to the same rules when it lands. The RETAIN switch before go-live is
   // meant to break the deletion test for the data bucket.
-  const template = synth(makeConfig());
+  const template = synth();
   const bucketIds = Object.keys(template.findResources('AWS::S3::Bucket'));
 
   // A logical ID is derived from the construct path, so this fails if a
@@ -88,9 +99,93 @@ describe('buckets', () => {
   });
 });
 
+describe('site delivery', () => {
+  // Not the fixture's defaults, so a hard-coded hostname can't pass.
+  const template = synth({
+    site: makeSite({ domainName: 'example.org', subdomain: 'sub' }),
+  });
+
+  it('requests a DNS-validated certificate for the hostname', () => {
+    template.hasResourceProperties('AWS::CertificateManager::Certificate', {
+      DomainName: 'sub.example.org',
+      ValidationMethod: 'DNS',
+      DomainValidationOptions: [
+        { DomainName: 'sub.example.org', HostedZoneId: Match.anyValue() },
+      ],
+    });
+  });
+
+  const onlyId = (type: string): string => {
+    const ids = Object.keys(template.findResources(type));
+    expect(ids).toHaveLength(1);
+    return ids[0];
+  };
+  const distributionId = onlyId('AWS::CloudFront::Distribution');
+
+  it('serves the hostname with its certificate', () => {
+    template.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: {
+        Aliases: ['sub.example.org'],
+        ViewerCertificate: {
+          AcmCertificateArn: {
+            Ref: onlyId('AWS::CertificateManager::Certificate'),
+          },
+        },
+      },
+    });
+  });
+
+  it('redirects to HTTPS, honors Cache-Control and rewrites index URIs', () => {
+    template.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: {
+        DefaultCacheBehavior: {
+          ViewerProtocolPolicy: 'redirect-to-https',
+          // The managed CachingOptimized policy.
+          CachePolicyId: '658327ea-f89d-4fab-a63d-7e88639e58f6',
+          FunctionAssociations: [
+            {
+              EventType: 'viewer-request',
+              FunctionARN: {
+                'Fn::GetAtt': [
+                  onlyId('AWS::CloudFront::Function'),
+                  'FunctionARN',
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  // The SourceArn condition is what stops any other distribution reading it.
+  it('lets only this distribution read the site bucket', () => {
+    template.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: 'Allow',
+            Action: 's3:GetObject',
+            Principal: { Service: 'cloudfront.amazonaws.com' },
+            Condition: {
+              StringEquals: {
+                'AWS:SourceArn': {
+                  'Fn::Join': ['', Match.arrayWith([{ Ref: distributionId }])],
+                },
+              },
+            },
+          }),
+        ]),
+      },
+    });
+  });
+});
+
 describe('data pipeline', () => {
   // Not the fixture's 60, so a schedule hard-coded to an hour can't pass.
-  const template = synth(makeConfig({ schedule: { intervalMinutes: 30 } }));
+  const template = synth({
+    config: makeConfig({ schedule: { intervalMinutes: 30 } }),
+  });
   const resources = template.toJSON().Resources;
 
   const onlyId = (type: string, props: object): string => {
@@ -287,6 +382,8 @@ describe('data pipeline', () => {
 // its own config sees this fail too, which is the point.
 describe('the project config', () => {
   it('synthesizes the stack', () => {
-    expect(() => synth(projectConfig)).not.toThrow();
+    expect(() =>
+      synth({ config: projectConfig, site: projectSite }),
+    ).not.toThrow();
   });
 });
