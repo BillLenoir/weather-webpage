@@ -158,6 +158,19 @@ describe('site delivery', () => {
     });
   });
 
+  it.each(['A', 'AAAA'])(
+    'points an %s record for the hostname at the distribution',
+    (type) => {
+      template.hasResourceProperties('AWS::Route53::RecordSet', {
+        Type: type,
+        Name: 'sub.example.org.',
+        AliasTarget: {
+          DNSName: { 'Fn::GetAtt': [distributionId, 'DomainName'] },
+        },
+      });
+    },
+  );
+
   // The SourceArn condition is what stops any other distribution reading it.
   it('lets only this distribution read the site bucket', () => {
     template.hasResourceProperties('AWS::S3::BucketPolicy', {
