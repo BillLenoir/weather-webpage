@@ -1,8 +1,11 @@
 import { RemovalPolicy } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
+import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+import { INDEX_REWRITE } from './index-rewrite';
 
 export interface SiteDeliveryProps {
   /** Name of the existing Route 53 hosted zone. */
@@ -11,8 +14,8 @@ export interface SiteDeliveryProps {
 }
 
 // Everything between the rendered pages and a reader: the bucket the renderer
-// writes to and the site's certificate, with CloudFront and the DNS records to
-// follow. That's why the bucket lives here rather than in the pipeline that
+// writes to, the site's certificate and the CloudFront distribution, with the
+// DNS records to follow. That's why the bucket lives here rather than in the pipeline that
 // writes to it. The construct ID and `Bucket` are permanent: renaming either
 // replaces the bucket.
 export class SiteDelivery extends Construct {
@@ -44,9 +47,33 @@ export class SiteDelivery extends Construct {
       domainName: props.domainName,
     });
 
-    new acm.Certificate(this, 'Certificate', {
+    const certificate = new acm.Certificate(this, 'Certificate', {
       domainName: hostname,
       validation: acm.CertificateValidation.fromDns(zone),
+    });
+
+    const indexRewrite = new cloudfront.Function(this, 'IndexRewrite', {
+      code: cloudfront.FunctionCode.fromInline(INDEX_REWRITE),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+    });
+
+    new cloudfront.Distribution(this, 'Distribution', {
+      domainNames: [hostname],
+      certificate,
+      // A backstop: the function already rewrites the root.
+      defaultRootObject: 'index.html',
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        // Honors the Cache-Control the renderer sets on each page.
+        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        functionAssociations: [
+          {
+            function: indexRewrite,
+            eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+          },
+        ],
+      },
     });
   }
 }

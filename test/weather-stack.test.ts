@@ -114,6 +114,71 @@ describe('site delivery', () => {
       ],
     });
   });
+
+  const onlyId = (type: string): string => {
+    const ids = Object.keys(template.findResources(type));
+    expect(ids).toHaveLength(1);
+    return ids[0];
+  };
+  const distributionId = onlyId('AWS::CloudFront::Distribution');
+
+  it('serves the hostname with its certificate', () => {
+    template.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: {
+        Aliases: ['sub.example.org'],
+        ViewerCertificate: {
+          AcmCertificateArn: {
+            Ref: onlyId('AWS::CertificateManager::Certificate'),
+          },
+        },
+      },
+    });
+  });
+
+  it('redirects to HTTPS, honors Cache-Control and rewrites index URIs', () => {
+    template.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: {
+        DefaultCacheBehavior: {
+          ViewerProtocolPolicy: 'redirect-to-https',
+          // The managed CachingOptimized policy.
+          CachePolicyId: '658327ea-f89d-4fab-a63d-7e88639e58f6',
+          FunctionAssociations: [
+            {
+              EventType: 'viewer-request',
+              FunctionARN: {
+                'Fn::GetAtt': [
+                  onlyId('AWS::CloudFront::Function'),
+                  'FunctionARN',
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  // The SourceArn condition is what stops any other distribution reading it.
+  it('lets only this distribution read the site bucket', () => {
+    template.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Effect: 'Allow',
+            Action: 's3:GetObject',
+            Principal: { Service: 'cloudfront.amazonaws.com' },
+            Condition: {
+              StringEquals: {
+                'AWS:SourceArn': {
+                  'Fn::Join': ['', Match.arrayWith([{ Ref: distributionId }])],
+                },
+              },
+            },
+          }),
+        ]),
+      },
+    });
+  });
 });
 
 describe('data pipeline', () => {
