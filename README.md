@@ -42,6 +42,7 @@ Weather data comes from [Open-Meteo](https://open-meteo.com/), which doesn't nee
 2. Edit `src/config/site.config.ts` and set your AWS account ID, domain (the hosted zone name), subdomain, project name and `copyrightOwner`. The project name is used as the cost allocation tag; see [Cost](#cost).
 3. Edit `src/config/weather.config.ts`. Set the fetch interval, then one entry per page: its `slug` (the URL path), `title`, locations (label, latitude, longitude), units, which current conditions to show and the number of forecast days.
 4. Edit `bootstrap/trust-policy.json` and `bootstrap/permissions-policy.json`. Replace the account ID and the `repo:<owner>/<repo>` subject with your own.
+5. Delete `cdk.context.json`. It caches this repository's hosted zone; your first build writes your own.
 
 The region is fixed to `us-east-1`; see [Region](#region).
 
@@ -51,8 +52,8 @@ Your config is checked when the project builds, not when it deploys: `npx projen
 
 A repository created from the template doesn't inherit this one's GitHub settings (rulesets, Actions variables) or anything in AWS. These steps set those up. Each is described in full in [docs/SETUP.md](docs/SETUP.md).
 
-1. [Install dependencies](docs/SETUP.md#1-install-dependencies): `npm install`, then `npx projen` and `npx projen build`. Commit anything they change.
-2. [Sign in to AWS](docs/SETUP.md#2-sign-in-to-aws): `aws login --profile <profile>`
+1. [Install dependencies](docs/SETUP.md#1-install-dependencies): `npm install`, then `npx projen`.
+2. [Sign in to AWS](docs/SETUP.md#2-sign-in-to-aws): `aws login --profile <profile>`, then `AWS_PROFILE=<profile> npx projen build`. The first build looks up your hosted zone. Commit everything that changed, including `cdk.context.json`.
 3. [Bootstrap CDK](docs/SETUP.md#3-bootstrap-cdk): `AWS_PROFILE=<profile> npx cdk bootstrap aws://<account>/us-east-1`
 4. [Create the GitHub OIDC provider](docs/SETUP.md#4-create-the-github-oidc-provider) if your account doesn't already have one.
 5. [Create the deploy role](docs/SETUP.md#5-create-the-deploy-role) from `bootstrap/*.json` with the AWS CLI. CDK does not manage these files, so editing them has no effect until you re-apply them.

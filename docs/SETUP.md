@@ -61,12 +61,12 @@ The project uses Node 22 (`.nvmrc` is included) and npm.
 nvm use            # or install Node 22 however you manage Node versions
 npm install
 npx projen         # regenerate project files from your edited site.config.ts
-npx projen build   # compile, test and synth; should pass before you go further
 ```
 
-Commit anything these commands change. `.projenrc.ts` reads `site.config.ts`,
-so your edits there change generated files such as `package.json` and
-`LICENSE`, and CI fails the build if those aren't committed.
+You'll commit what this changes after the first build, in step 2.
+`.projenrc.ts` reads `site.config.ts`, so your edits there change generated
+files such as `package.json` and `LICENSE`, and CI fails the build if those
+aren't committed.
 
 If `npx projen` ever fails with `ts-node: command not found`, `node_modules` is
 missing. Run `npm install` first.
@@ -97,6 +97,17 @@ The second command should print your `<account-id>`.
   ```
 
 The bootstrap step needs admin-level permissions; later deploys need much less.
+
+Now run the first build. It needs the session, because it looks up your hosted
+zone:
+
+```sh
+AWS_PROFILE=<profile> npx projen build   # should pass before you go further
+```
+
+Commit everything that changed, including `cdk.context.json`, which caches the
+zone's ID. Later builds read it from there and don't need credentials. CI has
+none, so its builds fail if the file isn't committed.
 
 ## 3. Bootstrap CDK
 
@@ -293,6 +304,12 @@ would hit phantom conflicts.
 **`NoCredentials` from CDK.** The profile wasn't used. Set `AWS_PROFILE`
 explicitly, as in the commands above, rather than relying on your default
 profile.
+
+**The build fails with "Need to perform AWS calls for account … but no
+credentials have been configured".** The hosted zone for your current account
+and domain isn't in `cdk.context.json`. Sign in, run
+`AWS_PROFILE=<profile> npx projen build`, and commit the file. This also happens
+after you change `account` or `domainName`.
 
 **`InvalidClientTokenId`.** The credentials exist but AWS rejects them. This is
 usually stale access keys in `~/.aws/credentials` taking precedence over
