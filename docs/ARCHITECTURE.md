@@ -19,7 +19,7 @@ Each of these looks redundant or overcomplicated, and isn't.
 - Adding a `raw()` helper to skip escaping. [Why](#every-interpolated-string-is-escaped-by-default)
 - Interpolating anything into the stylesheet. [Why](#one-stylesheet-inlined-serving-both-documents)
 - Adding a `prefers-color-scheme` rule. [Why](#data-period-is-the-only-thing-that-changes-a-colour)
-- Dropping the trailing slash from the root index's links. [Why](#the-root-index-is-a-list-of-links)
+- Ignoring or deleting `cdk.context.json` because it's generated. [Why](#the-hosted-zone-lives-outside-the-stack)
 - Removing the stack's `validateAndResolve` call because the handlers make it too. [Why](#validation-runs-at-synth-time)
 - Adding retries, on either function or on the schedule's target. [Why](#nothing-retries)
 - Granting the renderer write access to the data bucket, or moving the S3 event to the site bucket. [Why](#a-render-cant-trigger-another)
@@ -204,6 +204,8 @@ Personal values stay out of every other source file.
 - `src/config/weather.config.ts`: source, fetch interval, and the pages, each with a slug, title, locations and display settings.
 - `bootstrap/*.json`: GitHub owner/repo and account id.
 
+`cdk.context.json` also holds an account ID and a hosted zone ID, but CDK writes it from `site.config.ts`; it isn't edited by hand.
+
 ### Config is TypeScript, validated beyond its types
 
 The compiler checks the config's shape. What it cannot check is checked by `validateAndResolve` in `src/config/validate.ts`:
@@ -295,7 +297,7 @@ A list of links and nothing else.
 
 - Everyone reads their own page and bookmarks it, so the index exists mainly so the site's root isn't a 403.
 - It holds no weather, which is why it has no footer and no `meta refresh`: there is nothing for a reload to refresh, and the instinct to make it match a page is worth resisting.
-- Its hrefs are `/<slug>/`, and the trailing slash is load-bearing: the CloudFront Function appends `index.html` only to URIs ending in `/`.
+- Its hrefs are `/<slug>/`, with the trailing slash. Without it the link still works, but every click costs a redirect.
 - An href is the one context the escaping helper deliberately doesn't cover, because a `javascript:` scheme survives escaping intact. It is safe here only because the path is rooted and `validateAndResolve` has already proved every slug URL-safe, and it stops being safe if either of those changes.
 
 #### No client-side JavaScript
@@ -479,9 +481,16 @@ The rendered HTML is uploaded with a short `Cache-Control` max-age (around 300 s
 
 ### A function appends `index.html`
 
-A CloudFront Function on viewer request appends `index.html` to URIs ending in `/`.
+A CloudFront Function on viewer request appends `index.html` to URIs ending in `/`, and redirects `/<slug>` to `/<slug>/`.
+
+- A last segment containing a dot is treated as a file and passes through.
+- The redirect is a 301 to an absolute URL; `index-rewrite.ts` says why it can't be relative.
+- `defaultRootObject` is set too, only as a backstop.
+- A path that matches nothing returns S3's 403. There is no custom error page.
 
 **Why it's required:** `defaultRootObject` only applies at the root, so `/<slug>/` would otherwise return 403 against an origin-access-control origin.
+
+**Why redirect:** people leave the slash off when they type or share an address, and that would be a 403 too. Redirecting, rather than serving the page at both, keeps one URL per page.
 
 ### Everything deploys to us-east-1
 
@@ -490,6 +499,10 @@ A CloudFront Function on viewer request appends `index.html` to URIs ending in `
 ### The hosted zone lives outside the stack
 
 The stack looks it up by name and adds records, and never creates or deletes the zone.
+
+- The lookup's result is cached in `cdk.context.json`, which is committed.
+
+**Why it's committed:** the build synthesizes the stack, and CI builds have no AWS credentials to look the zone up with.
 
 ### Alerts go out by email, through SNS
 
@@ -638,6 +651,7 @@ Targeted `Template` assertions against a dummy account, rather than snapshots of
 - One test builds it from the real config.
 - One checks that an invalid config throws at synth, which is the only thing that would notice the stack's validation call going missing.
 - The prop is a test seam, not a way to deploy a different config: the handlers import the config file themselves and it is bundled into them.
+- The site config is a prop for the same reason, so the tests use a dummy account and a reserved domain.
 
 ### The deploy fetch is also checked on a deploy
 

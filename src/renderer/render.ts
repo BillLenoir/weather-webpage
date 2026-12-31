@@ -344,12 +344,13 @@ export const renderPage = ({
 // page holds no weather and can't go stale, which is also why it carries no
 // meta refresh.
 //
-// The trailing slash in the href is load-bearing — the CloudFront Function
-// appends index.html to URIs ending in '/', and without it the request 403s
-// against an OAC origin. Interpolating into an href is the one thing html.ts
-// warns is not enough on its own, and it is safe only because the path is
-// rooted and validateAndResolve has proved every slug URL-safe. A slug that
-// could carry a scheme would make this an injection.
+// The trailing slash in the href saves a redirect: the CloudFront Function
+// appends index.html to URIs ending in '/', and sends '/<slug>' to '/<slug>/'.
+//
+// Interpolating into an href is the one thing html.ts warns is not enough on
+// its own, and it is safe only because the path is rooted and
+// validateAndResolve has proved every slug URL-safe. A slug that could carry a
+// scheme would make this an injection.
 export const renderIndex = (pages: readonly PageConfig[]): string =>
   toHtmlString(
     html`<!doctype html>
